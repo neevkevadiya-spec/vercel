@@ -1,0 +1,8 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import handler from '../api/chat.js';
+function response(){return{headers:{},statusCode:200,chunks:[],ended:false,setHeader(k,v){this.headers[k]=v},status(n){this.statusCode=n;return this},json(v){this.payload=v;this.ended=true;return this},write(v){this.chunks.push(v);return true},end(){this.ended=true}}}
+test('rejects methods other than POST',async()=>{const r=response();await handler({method:'GET',headers:{}},r);assert.equal(r.statusCode,405)});
+test('returns setup message if OpenAI key is absent',async()=>{const old=process.env.OPENAI_API_KEY;delete process.env.OPENAI_API_KEY;const r=response();await handler({method:'POST',headers:{},body:{text:'Hello'}},r);assert.equal(r.statusCode,503);assert.match(r.payload.error,/OpenAI API key/);if(old!==undefined)process.env.OPENAI_API_KEY=old});
+test('rejects malformed message and media',async()=>{process.env.OPENAI_API_KEY='test';const r=response();await handler({method:'POST',headers:{},body:{text:'',media:[{mime:'application/x-exe',data:'AAAA'}]}},r);assert.equal(r.statusCode,400);delete process.env.OPENAI_API_KEY});
+test('streams mocked OpenAI response',async()=>{process.env.OPENAI_API_KEY='test';const old=globalThis.fetch;globalThis.fetch=async()=>new Response('data: {"choices":[{"delta":{"content":"Hello from Relay"}}]}\n\ndata: [DONE]\n\n',{headers:{'content-type':'text/event-stream'}});try{const r=response();await handler({method:'POST',headers:{'x-forwarded-for':'127.0.0.1'},body:{text:'Say hello',history:[],media:[]}},r);const out=r.chunks.join('');assert.match(out,/Hello from Relay/);assert.match(out,/"type":"done"/)}finally{globalThis.fetch=old;delete process.env.OPENAI_API_KEY}});
